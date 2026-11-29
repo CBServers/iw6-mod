@@ -5,6 +5,7 @@
 #include "dvars.hpp"
 
 #include <utils/hook.hpp>
+#include <fstream>
 
 namespace dvars
 {
@@ -108,6 +109,20 @@ namespace dvars
 
 	game::dvar_t* dvar_register_int_stub(const char* name, int value, int min, int max, unsigned int flags, const char* description)
 	{
+		if (std::string(name) == "loc_language")
+		{
+			std::ifstream file("localization.txt");
+			int language = 0;
+			if (file >> language && language >= min && language <= max)
+			{
+				value = language;
+			}
+			else
+			{
+				value = 0;
+			}
+		}
+
 		auto* var = find_dvar(override::register_int_overrides, name);
 		if (var)
 		{
