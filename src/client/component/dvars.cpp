@@ -6,6 +6,7 @@
 
 #include <utils/hook.hpp>
 #include <fstream>
+#include <filesystem>
 
 namespace dvars
 {
@@ -111,6 +112,13 @@ namespace dvars
 	{
 		if (std::string(name) == "loc_language")
 		{
+			std::error_code error;
+			if (!std::filesystem::exists("localization.txt", error) && !error)
+			{
+				std::ofstream config("localization.txt", std::ios::app);
+				config << "0\n";
+			}
+
 			std::ifstream file("localization.txt");
 			int language = 0;
 			if (file >> language && language >= min && language <= max)
