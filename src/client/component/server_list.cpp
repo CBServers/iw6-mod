@@ -460,45 +460,28 @@ namespace server_list
 
 			network::on("getServersResponse", [](const game::netadr_s& target, const std::string& data)
 			{
+				std::lock_guard<std::mutex> _(mutex);
+				if (!master_state.requesting || master_state.address != target)
 				{
-					std::lock_guard<std::mutex> _(mutex);
-					if (!master_state.requesting || master_state.address != target)
+					return;
+				}
+
+				// entries are '\' + 4 byte ip + 2 byte port; the final packet ends with "\EOT\0\0\0"
+				for (std::size_t i = 0; i + 7 <= data.size() && data[i] == '\\'; i += 7)
+				{
+					if (std::memcmp(data.data() + i + 1, "EOT\0\0\0", 6) == 0)
 					{
-						return;
+						master_state.requesting = false;
+						break;
 					}
 
-					master_state.requesting = false;
+					game::netadr_s address{};
+					address.type = game::NA_IP;
+					address.localNetID = game::NS_CLIENT1;
+					std::memcpy(&address.ip[0], data.data() + i + 1, 4);
+					std::memcpy(&address.port, data.data() + i + 5, 2);
 
-					std::optional<size_t> start{};
-					for (std::size_t i = 0; i + 6 < data.size(); ++i)
-					{
-						if (data[i + 6] == '\\')
-						{
-							start.emplace(i);
-							break;
-						}
-					}
-
-					if (!start.has_value())
-					{
-						return;
-					}
-
-					for (auto i = start.value(); i + 6 < data.size(); i += 7)
-					{
-						if (data[i + 6] != '\\')
-						{
-							break;
-						}
-
-						game::netadr_s address{};
-						address.type = game::NA_IP;
-						address.localNetID = game::NS_CLIENT1;
-						std::memcpy(&address.ip[0], data.data() + i + 0, 4);
-						std::memcpy(&address.port, data.data() + i + 4, 2);
-
-						master_state.queued_servers[address] = 0;
-					}
+					master_state.queued_servers[address] = 0;
 				}
 			});
 		}
