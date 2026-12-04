@@ -3,10 +3,9 @@
 #include "game/game.hpp"
 
 #include "dvars.hpp"
+#include "localization.hpp"
 
 #include <utils/hook.hpp>
-#include <fstream>
-#include <filesystem>
 
 namespace dvars
 {
@@ -110,24 +109,12 @@ namespace dvars
 
 	game::dvar_t* dvar_register_int_stub(const char* name, int value, int min, int max, unsigned int flags, const char* description)
 	{
-		if (std::string(name) == "loc_language")
+		if (std::string_view(name) == "loc_language")
 		{
-			std::error_code error;
-			if (!std::filesystem::exists("localization.txt", error) && !error)
+			const auto language = localization::get_language_index();
+			if (language && *language >= min && *language <= max)
 			{
-				std::ofstream config("localization.txt", std::ios::app);
-				config << "0\n";
-			}
-
-			std::ifstream file("localization.txt");
-			int language = 0;
-			if (file >> language && language >= min && language <= max)
-			{
-				value = language;
-			}
-			else
-			{
-				value = 0;
+				value = *language;
 			}
 		}
 
