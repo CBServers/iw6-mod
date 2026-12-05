@@ -163,6 +163,11 @@ namespace fastfiles
 				}, nullptr, false);
 			});
 
+			if (game::g_poolSize[game::ASSET_TYPE_FONT] < 32)
+			{
+				reallocate_asset_pool(game::ASSET_TYPE_FONT, 32);
+			}
+
 			if (!game::environment::is_sp())
 			{
 				reallocate_asset_pool(game::ASSET_TYPE_WEAPON, 320);

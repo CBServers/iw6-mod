@@ -210,6 +210,8 @@ namespace game
 	WEAK symbol<unsigned int(unsigned int localId, const char* pos, unsigned int paramcount)> VM_Execute{0, 0x14043A280};
 
 	WEAK symbol<const char*(const char*)> SEH_StringEd_GetString{0, 0x1404A5F60};
+	WEAK symbol<bool(const char* name, int* langIndex)> SEH_GetLanguageIndexForName{0x1403F3AB0, 0x1404A5740};
+	WEAK symbol<const char*(int langIndex)> SEH_GetLanguageName{0x1403F3B30, 0x1404A57C0};
 
 	WEAK symbol<const char*(unsigned int stringValue)> SL_ConvertToString{0x1403D6870, 0x1404317F0};
 	WEAK symbol<unsigned int(const char* str, unsigned int user)> SL_GetString{0x1403D6CD0, 0x140431C70};
