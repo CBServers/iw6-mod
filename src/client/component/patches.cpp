@@ -67,6 +67,18 @@ namespace patches
 			return game::Dvar_RegisterInt(name, 1000, 20, 1000, flags, desc);
 		}
 
+		void reset_apex_turbulence()
+		{
+			// Existing configs have it saved as on, so turn it off once and keep what the player picks after that
+			const auto* reset = game::Dvar_FindVar("r_apex_turbulence_reset");
+			const auto* apex_turbulence = game::Dvar_FindVar("r_apex_turbulence");
+			if (reset && apex_turbulence && !reset->current.enabled)
+			{
+				game::Dvar_SetBool(apex_turbulence, false);
+				game::Dvar_SetBool(reset, true);
+			}
+		}
+
 		bool cmd_exec_patch()
 		{
 			const command::params exec_params{};
@@ -205,6 +217,26 @@ namespace patches
 			cmd_lui_notify_server_hook.invoke<void>(ent);
 		}
 
+		void lock_render_mutex_stub()
+		{
+			// Present holds this mutex while it changes the window, which waits for this thread to answer its messages
+			const auto mutex = *reinterpret_cast<HANDLE*>(0x1480ADBF8);
+			auto result = WAIT_FAILED;
+			do
+			{
+				MSG msg{};
+				PeekMessageA(&msg, nullptr, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE);
+				result = MsgWaitForMultipleObjects(1, &mutex, FALSE, INFINITE, QS_SENDMESSAGE);
+			}
+			while (result == WAIT_OBJECT_0 + 1);
+
+			utils::hook::invoke<void>(0x14014DFB0);
+			if (result == WAIT_OBJECT_0)
+			{
+				ReleaseMutex(mutex);
+			}
+		}
+
 		void update_last_seen_players_stub(utils::hook::assembler& a)
 		{
 			const auto safe_continue = a.newLabel();
@@ -268,6 +300,12 @@ namespace patches
 
 			// Register cg_fovscale with new params
 			dvars::override::register_float("cg_fovScale", 1.0f, 0.1f, 5.0f, game::DVAR_FLAG_SAVED);
+
+			// APEX turbulence can freeze the game on newer NVIDIA cards
+			dvars::override::register_bool("r_apex_turbulence", false, game::DVAR_FLAG_SAVED);
+			game::Dvar_RegisterBool("r_apex_turbulence_reset", false, game::DVAR_FLAG_SAVED,
+			                        "APEX turbulence was turned off once");
+			scheduler::once(reset_apex_turbulence, scheduler::pipeline::main);
 
 			// Patch Dvar_Command to print out values how CoD4 does it
 			utils::hook::jump(SELECT_VALUE(0x1403BFCB0, 0x140416A60), dvar_command_patch);
@@ -374,6 +412,9 @@ namespace patches
 			utils::hook::nop(0x1403A1A0F, 1);
 			// ^^
 			utils::hook::nop(0x1403A072F, 5); // LiveStorage_RecordMovementInMatchdata
+
+			// Fix the game hanging on a black screen when it goes fullscreen
+			utils::hook::call(0x140504EE4, lock_render_mutex_stub);
 
 			// Disable Com_Error in NET_SendPacket
 			utils::hook::nop(0x140501AE3, 5);
