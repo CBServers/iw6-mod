@@ -11,6 +11,10 @@ namespace system_check
 {
 	namespace
 	{
+		using valid_hashes = std::unordered_map<std::string, std::vector<std::string>>;
+
+		constexpr auto original_patch_common_mp = "F1F08BFD03D0496199FAFD49CAA3E5786B70084A4C3C8841ACC4A7B7616D226C";
+
 		std::string read_zone(const std::string& name)
 		{
 			std::string data{};
@@ -33,12 +37,11 @@ namespace system_check
 			return utils::cryptography::sha256::compute(data, true);
 		}
 
-		bool verify_hashes(const std::unordered_map<std::string, std::string>& zone_hashes)
+		bool verify_hashes(const valid_hashes& zone_hashes)
 		{
-			for (const auto& zone_hash : zone_hashes)
+			for (const auto& [name, hashes] : zone_hashes)
 			{
-				const auto hash = hash_zone(zone_hash.first);
-				if (hash != zone_hash.second)
+				if (std::ranges::find(hashes, hash_zone(name)) == hashes.end())
 				{
 					return false;
 				}
@@ -49,15 +52,33 @@ namespace system_check
 
 		bool is_system_valid()
 		{
-			static std::unordered_map<std::string, std::string> mp_zone_hashes =
+			// The original files first, then the ones of the 2026 Steam update
+			static const valid_hashes mp_zone_hashes =
 			{
-				{"patch_common_mp.ff", "F1F08BFD03D0496199FAFD49CAA3E5786B70084A4C3C8841ACC4A7B7616D226C"},
+				{
+					"patch_common_mp.ff",
+					{
+						original_patch_common_mp,
+						"1731093802719CFD4F35FE1D16373D9F97BBB4E75E72D1AE4A84996CF51C6870",
+					}
+				},
 			};
 
-			static std::unordered_map<std::string, std::string> sp_zone_hashes =
+			static const valid_hashes sp_zone_hashes =
 			{
-				{"patch_common.ff", "883DB33A1E386420EC6EF19F25C0D8081D01C1945BA2BCAD9FBD5460A201D6AA"},
-				{"patch_common_alien_mp.ff", "78B00BFF961F69F9A45446D40638A5A7F5C3462F1AF05A833066772C62FB5DB2"},
+				{
+					"patch_common.ff",
+					{
+						"883DB33A1E386420EC6EF19F25C0D8081D01C1945BA2BCAD9FBD5460A201D6AA",
+					}
+				},
+				{
+					"patch_common_alien_mp.ff",
+					{
+						"78B00BFF961F69F9A45446D40638A5A7F5C3462F1AF05A833066772C62FB5DB2",
+						"22F0CE99DD26376F44AE896FF8307CB38E14B65C805548E00A6251465CB6666A",
+					}
+				},
 			};
 
 			return verify_hashes(mp_zone_hashes) && (game::environment::is_dedi() || verify_hashes(sp_zone_hashes));
@@ -77,6 +98,12 @@ namespace system_check
 	{
 		static auto valid = is_system_valid();
 		return valid;
+	}
+
+	bool has_original_files()
+	{
+		static const auto original = hash_zone("patch_common_mp.ff") == original_patch_common_mp;
+		return original;
 	}
 
 	class component final : public component_interface

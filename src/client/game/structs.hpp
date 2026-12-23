@@ -1865,11 +1865,22 @@ namespace game
 		unsigned short height;
 		unsigned short depth;
 		unsigned short numElements;
-		char pad3[4];
+		char pad3;
+		bool streamed;
+		char pad4[2];
 		void* pixelData;
 		//GfxImageLoadDef *loadDef;
 		uint64_t streams[4];
 		const char* name;
+	};
+
+	struct NetConstStrings
+	{
+		const char* name;
+		int stringType;
+		int sourceType;
+		unsigned int entryCount;
+		const char** stringList;
 	};
 
 	struct StreamFileNameRaw
@@ -2001,6 +2012,35 @@ namespace game
 		WeaponDef* weapDef;
 	};
 
+	struct AnimationState
+	{
+		unsigned int name;
+		unsigned int notify;
+		float blendTime;
+		unsigned char flags;
+		unsigned char entryCount;
+		void* aimSet;
+		uint64_t* entries;
+		unsigned int* entryIndices;
+	};
+
+	static_assert(sizeof(AnimationState) == 40);
+
+	struct AnimationStateMachine
+	{
+		unsigned int name;
+		unsigned short stateCount;
+		unsigned short aimSetCount;
+		AnimationState* states;
+		void* aimSets;
+	};
+
+	struct AnimationClass
+	{
+		const char* name;
+		AnimationStateMachine* stateMachine;
+	};
+
 	union XAssetHeader
 	{
 		void* data;
@@ -2033,9 +2073,9 @@ namespace game
 		GfxLightDef *lightDef;*/
 		Font_s* font;
 		/*MenuList *menuList;
-		menuDef_t *menu;
-		AnimationClass *animClass;
-		LocalizeEntry *localize;
+		menuDef_t *menu;*/
+		AnimationClass* animClass;
+		/*LocalizeEntry *localize;
 		WeaponAttachment *attachment;*/
 		WeaponCompleteDef* weapon;
 		/*SndDriverGlobals *sndDriverGlobals;

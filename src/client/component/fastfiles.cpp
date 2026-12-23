@@ -163,12 +163,15 @@ namespace fastfiles
 				}, nullptr, false);
 			});
 
-			if (game::g_poolSize[game::ASSET_TYPE_FONT] < 32)
-			{
-				reallocate_asset_pool(game::ASSET_TYPE_FONT, 32);
-			}
+			// The limits of the 2026 exes, which their game files need
+			reallocate_asset_pool(game::ASSET_TYPE_FONT, 32);
+			reallocate_asset_pool(game::ASSET_TYPE_LOADED_SOUND, 2700);
 
-			if (!game::environment::is_sp())
+			if (game::environment::is_sp())
+			{
+				reallocate_asset_pool(game::ASSET_TYPE_LOCALIZE_ENTRY, 15100);
+			}
+			else
 			{
 				reallocate_asset_pool(game::ASSET_TYPE_WEAPON, 320);
 
