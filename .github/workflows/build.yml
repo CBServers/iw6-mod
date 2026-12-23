@@ -86,10 +86,6 @@ jobs:
         run: |
           Invoke-WebRequest -Uri "https://github.com/CBServers/updater/releases/latest/download/update-hasher.exe" -OutFile "update-hasher.exe"
 
-      - name: Generate hashed.json
-        run: |
-          .\update-hasher.exe
-
       - name: Set artifact folder name
         run: |
           if ("${{ github.ref }}" -eq "refs/heads/develop") {
@@ -98,12 +94,11 @@ jobs:
             echo "ARTIFACT_FOLDER=iw6x" >> $env:GITHUB_ENV
           }
 
-      - name: Move files to artifact folder and rename hashes
+      - name: Move files to artifact folder
         run: |
           mkdir ${{ env.ARTIFACT_FOLDER }}
           Move-Item -Path .\iw6x.exe -Destination .\${{ env.ARTIFACT_FOLDER }}\
           Move-Item -Path .\data -Destination .\${{ env.ARTIFACT_FOLDER }}\
-          mv hashed.json ${{ env.ARTIFACT_FOLDER }}.json
 
       - name: Clone updater
         run: |
@@ -119,11 +114,16 @@ jobs:
           $target = '.\updater\updater\${{ env.ARTIFACT_FOLDER }}'
           New-Item -ItemType Directory -Path $target -Force | Out-Null
           # Wipe the payload so files dropped from the build stop being shipped
-          Get-ChildItem -Path $target -Force | Remove-Item -Recurse -Force
-          Copy-Item -Path .\${{ env.ARTIFACT_FOLDER }}.json -Destination .\updater\updater\ -Force
+          Get-ChildItem -Path $target -Force -Exclude 'iw6mp64_ship.exe', 'iw6sp64_ship.exe' | Remove-Item -Recurse -Force
           Copy-Item -Path .\${{ env.ARTIFACT_FOLDER }}\* -Destination $target\ -Recurse -Force
-          Remove-Item -Path .\${{ env.ARTIFACT_FOLDER }}.json -Force
           Remove-Item -Path .\${{ env.ARTIFACT_FOLDER }} -Recurse -Force
+
+      - name: Generate hashed.json
+        run: |
+          Copy-Item -Path .\update-hasher.exe -Destination .\updater\updater\${{ env.ARTIFACT_FOLDER }}\
+          cd updater/updater/${{ env.ARTIFACT_FOLDER }}
+          .\update-hasher.exe
+          Move-Item -Path .\hashed.json -Destination ..\${{ env.ARTIFACT_FOLDER }}.json -Force
           Remove-Item -Path .\update-hasher.exe -Force
 
       - name: Push changes to updater
