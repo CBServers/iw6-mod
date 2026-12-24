@@ -14,6 +14,7 @@ namespace ui_scripting
 
 	bool notify(const std::string& name, const event_arguments& arguments);
 	bool leave_menu(const std::string& name);
+	bool press_play_online();
 
 	arguments call_script_function(const function& function, const arguments& arguments);
 

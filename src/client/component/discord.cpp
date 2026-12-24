@@ -2,12 +2,16 @@
 #include "loader/component_loader.hpp"
 #include "game/game.hpp"
 
+#include "command.hpp"
 #include "console.hpp"
 #include "discord.hpp"
 #include "nat.hpp"
 #include "network.hpp"
 #include "party.hpp"
 #include "scheduler.hpp"
+
+#include "game/ui_scripting/execution.hpp"
+#include "ui_scripting.hpp"
 
 #include <utils/cryptography.hpp>
 #include <utils/string.hpp>
@@ -16,7 +20,6 @@
 
 #include <atomic>
 #include <optional>
-#include <utility>
 
 namespace discord
 {
@@ -28,7 +31,22 @@ namespace discord
 
 		// Invite-driven joins wait here until the game is ready to act on a connect.
 		std::mutex pending_route_mutex;
-		std::optional<std::pair<std::string, std::string>> pending_route; // (token, address)
+
+		struct pending_join
+		{
+			std::string token;
+			std::string address;
+			bool play_online_pressed{};
+			std::optional<std::chrono::steady_clock::time_point> deadline{}; // armed once the menus are up
+			std::optional<std::chrono::steady_clock::time_point> idle_since{}; // main menu open, no sign-in running
+		};
+
+		std::optional<pending_join> pending_route;
+
+		constexpr auto PLAY_ONLINE_COMMAND = "cb_play_online";
+		constexpr auto JOIN_ONLINE_TIMEOUT = 3min;
+		constexpr auto MENU_SETTLE_TIME = 1s;
+		constexpr auto MENU_CANCELLED_TIME = 5s;
 
 		// Set once the engine reaches the menu; connect/network are live only after this.
 		std::atomic_bool game_initialized{false};
@@ -203,15 +221,93 @@ namespace discord
 			return game_initialized.load() && game::Live_SyncOnlineDataFlags(0) == 0;
 		}
 
+		bool is_menu_open(const char* name)
+		{
+			return game::Menu_IsMenuOpenAndVisible(0, name);
+		}
+
+		bool is_idle_at_main_menu()
+		{
+			return is_menu_open("mp_main_menu") && !is_menu_open("popup_connecting") && !is_menu_open("error_popmenu");
+		}
+
+		// At the main menu the online data never loads: that needs "onlinegame", which Play Online turns on.
+		void bring_pending_join_online()
+		{
+			if (!game::environment::is_mp() || !ui_scripting::lui_running() || !game::Sys_IsDatabaseReady2()
+				|| game::CL_IsCgameInitialized())
+			{
+				return;
+			}
+
+			std::unique_lock<std::mutex> lock(pending_route_mutex);
+			if (!pending_route)
+			{
+				return;
+			}
+
+			auto& join = *pending_route;
+			const auto now = std::chrono::steady_clock::now();
+			if (!join.deadline)
+			{
+				join.deadline = now + JOIN_ONLINE_TIMEOUT;
+			}
+
+			if (now >= *join.deadline)
+			{
+				console::error("Join timed out waiting for online play (flags 0x%X)\n", game::Live_SyncOnlineDataFlags(0));
+				pending_route.reset();
+				lock.unlock();
+
+				// Outside the frame's error trap, so no Com_Error here.
+				game::Com_SetErrorMessage("The game took too long to go online, so the join was cancelled. Press Join again.",
+					"MENU_ERROR");
+				game::LUI_OpenMenu(0, "error_popmenu", 1, 0, 0);
+				return;
+			}
+
+			if (!is_idle_at_main_menu())
+			{
+				join.idle_since.reset();
+				return;
+			}
+
+			if (!join.idle_since)
+			{
+				join.idle_since = now;
+			}
+
+			const auto idle = now - *join.idle_since;
+			if (join.play_online_pressed)
+			{
+				// Back here after the press: the player cancelled the sign-in, or it failed with its own error.
+				if (idle >= MENU_CANCELLED_TIME)
+				{
+					console::info("Join dropped: online play was cancelled\n");
+					pending_route.reset();
+				}
+				return;
+			}
+
+			// Bit 0 is set until Steam is signed in; pressing before that only opens an error.
+			if (idle >= MENU_SETTLE_TIME && (game::Live_SyncOnlineDataFlags(0) & 1) == 0)
+			{
+				join.play_online_pressed = true;
+				join.idle_since.reset();
+				command::execute(PLAY_ONLINE_COMMAND); // through the command buffer, inside the frame's error trap
+			}
+		}
+
 		// Drains an invite-driven join, but only once join_ready().
 		void process_pending_route()
 		{
 			if (!join_ready())
 			{
-				return; // engine still coming up; keep waiting
+				bring_pending_join_online();
+				return;
 			}
 
-			std::optional<std::pair<std::string, std::string>> route;
+			std::optional<pending_join> route;
 			{
 				std::lock_guard<std::mutex> lock(pending_route_mutex);
 				route = std::move(pending_route);
@@ -220,7 +316,7 @@ namespace discord
 
 			if (route)
 			{
-				route_join(route->first, route->second);
+				route_join(route->token, route->address);
 			}
 		}
 
@@ -458,7 +554,7 @@ namespace discord
 	void queue_join(const std::string& token, const std::string& address)
 	{
 		std::lock_guard<std::mutex> lock(pending_route_mutex);
-		pending_route = std::make_pair(token, address);
+		pending_route = pending_join{token, address};
 	}
 
 	void set_launcher_presence_owner(const bool launcher_owns)
@@ -491,6 +587,21 @@ namespace discord
 			{
 				game_initialized = true;
 			}, scheduler::pipeline::main);
+
+			if (game::environment::is_mp())
+			{
+				scheduler::once([]
+				{
+					command::add(PLAY_ONLINE_COMMAND, []
+					{
+						if (is_idle_at_main_menu())
+						{
+							console::info("Pressing Play Online for a pending join\n");
+							ui_scripting::press_play_online();
+						}
+					});
+				}, scheduler::pipeline::main);
+			}
 
 			scheduler::loop(update_discord, scheduler::pipeline::main, 2s);
 

@@ -159,6 +159,43 @@ namespace ui_scripting
 		return false;
 	}
 
+	// The main menu's own Play Online action: signs in, then opens the online menu. Covers Extinction and Squads too.
+	bool press_play_online()
+	{
+		const auto state = *game::hks::lua_state;
+		if (state == nullptr)
+		{
+			return false;
+		}
+
+		const auto _0 = gsl::finally(game::LUI_LeaveCriticalSection);
+		game::LUI_EnterCriticalSection();
+
+		try
+		{
+			const auto globals = table((*::game::hks::lua_state)->globals.v.table);
+			const auto main_menu = globals.get("LUI").as<table>().get("mp_menus").as<table>().get("MPMainMenu").as<table>();
+
+			table event{};
+			event.set("controller", 0);
+
+			const auto results = globals.get("pcall")(main_menu.get("xboxLiveButtonAction"), script_value{}, event);
+			if (results[0].as<bool>())
+			{
+				return true;
+			}
+
+			console::error("Error pressing Play Online: %s\n",
+				results.size() > 1 && results[1].is<std::string>() ? results[1].as<std::string>().data() : "unknown");
+		}
+		catch (const std::exception& ex)
+		{
+			console::error("Error pressing Play Online: %s\n", ex.what());
+		}
+
+		return false;
+	}
+
 	arguments call_script_function(const function& function, const arguments& arguments)
 	{
 		const auto state = *game::hks::lua_state;
